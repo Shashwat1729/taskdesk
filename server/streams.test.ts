@@ -178,6 +178,20 @@ test('Merge puts the open side chats away with their task, like Archive', async 
   assert.equal(store.getTask(side.id)?.status, 'archived');
 });
 
+test('Merge hands the messages that still wait "Queued" in the archived task to the other task\'s agent', async () => {
+  const into = work('Footer page');
+  const gone = work('Footer copy');
+  const queued = store.addEvent(gone.id, { kind: 'user', text: 'Also check the footer links', by: 'person', mode: 'continue', queued: true });
+  store.updateTask(gone.id, { unread: [{ text: 'Also check the footer links', evIds: [queued.id] }] });
+  s.proposeMerge(gone, into, 'same branch');
+  assert.equal((await reply(gone.id, 'merge', cards(gone.id)[0].id)).status, 200);
+  await settle();
+  const handover = store.getEvents(into.id).find((e) => e.kind === 'user' && e.by === 'system');
+  assert.ok(handover?.kind === 'user' && handover.text.includes('Also check the footer links'), 'the other agent reads the waiting message');
+  assert.deepEqual(store.getTask(gone.id)?.unread, [], 'it is not held in the archived task any more');
+  assert.notEqual((store.getEvents(gone.id).find((e) => e.id === queued.id) as { queued?: boolean }).queued, true, 'and no longer shows Queued there');
+});
+
 test('Merge keeps both schedules, paused jobs and the original state file', async () => {
   const into = work('Weekly report');
   const gone = work('Daily checks');

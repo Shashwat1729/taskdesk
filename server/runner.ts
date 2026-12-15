@@ -2023,6 +2023,15 @@ function keepUnread(taskId: string, msgs: Pushed[]) {
   if (add.length) updateTask(taskId, { unread: [...(getTask(taskId)?.unread ?? []), ...add] });
 }
 
+/** Takes the held messages out of the task (a merge hands them to the other task's agent): their text, oldest first;
+ *  they no longer show "Queued" here. */
+export function takeHeldMessages(taskId: string): string[] {
+  const held = heldMessages(taskId);
+  updateTask(taskId, { unread: [] });
+  for (const p of held) for (const id of p.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
+  return held.map((p) => p.text.trim()).filter(Boolean);
+}
+
 /** The task's held messages (Task.unread) still in the chat: Cancel and a rewind hide their events. */
 function heldMessages(taskId: string): Pushed[] {
   const shown = shownIds(taskId);
