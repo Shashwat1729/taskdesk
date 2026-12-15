@@ -40,6 +40,12 @@ test('a hook on Edit|Write runs for each file of a Codex apply_patch, as the Edi
   assert.equal(await guard(patch('*** Add File: config/secret.env', '+A=1'), { hooks: edits }), 'secret.env stays as it is')
   assert.equal(await guard(patch('*** Update File: src/a.ts', '@@', '-x', '+y', '*** Delete File: config/secret.env'), { hooks: edits }), 'secret.env stays as it is')
   assert.equal(await guard(patch('*** Update File: src/a.ts', '@@', '-x', '+y'), { hooks: edits }), null)
+  // A hook that reads the new text (a secret scan) gets what the patch writes, as it does for Edit and Write.
+  const scan = path.join(tmp, 'scan.sh')
+  fs.writeFileSync(scan, '#!/bin/bash\ngrep -q "AKIA1234" && { echo "a key in the new text" >&2; exit 2; }\nexit 0\n', { mode: 0o755 })
+  const scanning = [{ matcher: 'Edit|Write', command: scan, timeoutMs: 10_000, source: 'test' }]
+  assert.equal(await guard(patch('*** Add File: src/k.ts', '+const k = "AKIA1234"'), { hooks: scanning }), 'a key in the new text')
+  assert.equal(await guard(patch('*** Update File: src/k.ts', '@@', ' const a = 1', '-const k = 0', '+const k = "AKIA1234"'), { hooks: scanning }), 'a key in the new text')
   // A hook that matches apply_patch itself runs once, for the whole patch.
   assert.equal(await guard(patch('*** Update File: src/a.ts', '@@', '-x', '+y'), { hooks: [{ matcher: 'apply_patch', command: deny, timeoutMs: 10_000, source: 'test' }] }), null)
 })
