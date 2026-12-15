@@ -174,16 +174,13 @@ function sideFirstMessage(task: Task, typed: string, voiceId?: string) {
   void (voiceId ? voicePrompt(task.id, typed, voiceId) : Promise.resolve()).then(() => summarize(task.id));
 }
 
-/** Archive and Merge put a task's open side chats away with it; unarchive (or undo) brings back the ones it put away. */
-export function archiveSideChats(main: Task, on: boolean) {
+/** Archive and Merge put a task's open side chats away with it. Bringing them back is `updateTask`'s: it does it
+ *  whenever the main task leaves Archive. */
+export function archiveSideChats(main: Task) {
   for (const s of listTasks()) {
-    if (s.sideOf !== main.id) continue;
-    if (on && s.status !== 'archived') {
-      stop(s.id);
-      updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
-    } else if (!on && s.status === 'archived' && main.archivedAt && (s.archivedAt ?? 0) >= main.archivedAt) {
-      updateTask(s.id, { status: 'input', pending: null });
-    }
+    if (s.sideOf !== main.id || s.status === 'archived') continue;
+    stop(s.id);
+    updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
   }
 }
 
@@ -735,7 +732,7 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     stop(task.id);
     activity(task.id, 'merge', 'Merged into', { ref: refOf(into.id) });
     updateTask(task.id, { status: 'archived', pending: null, remindAt: null, workflow: null });
-    archiveSideChats(task, true);
+    archiveSideChats(task);
     activity(into.id, 'merge', 'Merged in', { ref: refOf(task.id) });
     // Archive no longer stops a workflow: its schedule goes with the chat into the other task.
     if (jobs.length) {
@@ -1529,12 +1526,11 @@ export function register(router: Router) {
         if (action === 'archive') {
           stop(task.id);
           updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
-          archiveSideChats(task, true);
+          archiveSideChats(task);
           activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'unarchive') {
-          archiveSideChats(task, false);
           updateTask(task.id, { status: 'input', pending: 'reply', remindAt: null });
           activity(task.id, 'unarchive', 'Unarchived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -1563,9 +1559,8 @@ export function register(router: Router) {
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
-          if (was.status === 'archived' && body.status !== 'archived') archiveSideChats(task, false);
           updateTask(task.id, { status, pending, remindAt });
-          if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task, true);
+          if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
