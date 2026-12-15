@@ -1173,12 +1173,13 @@ export function register(router: Router) {
             return json(res, r.status, r.body);
           }
           const text = withNote(picked, note);
-          if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           const by = byOf(ctx, task.id);
           if (by.foreign && task.incognito) return json(res, 400, { error: 'An incognito task reads only what its person writes.' });
           // A message that starts with a command ("/compact", a skill) runs it in the session: only who may change the
           // task's model may do that (its owner), not a teammate who only writes in a Bot's thread.
           if (!by.foreign && commandRefused(ctx, task, text)) return json(res, 403, { error: commandRefused(ctx, task, text) });
+          // A reply that is refused above reopens nothing: the task and its side chats stay in Archive.
+          if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           if (by.foreign) {
             // Another task's agent: a note, not the person's answer. It answers none of the person's cards (their run
             // buttons and options stay) and does not count as the person's message.
