@@ -40,6 +40,11 @@ test('a hook on Edit|Write runs for each file of a Codex apply_patch, as the Edi
   assert.equal(await guard(patch('*** Add File: config/secret.env', '+A=1'), { hooks: edits }), 'secret.env stays as it is')
   assert.equal(await guard(patch('*** Update File: src/a.ts', '@@', '-x', '+y', '*** Delete File: config/secret.env'), { hooks: edits }), 'secret.env stays as it is')
   assert.equal(await guard(patch('*** Update File: src/a.ts', '@@', '-x', '+y'), { hooks: edits }), null)
+  // Codex trims spaces before a header (outside an update), so an indented header is still a file of the patch.
+  assert.equal(await guard(patch('  *** Update File: config/secret.env', '@@', '-A=1', '+A=2'), { hooks: edits }), 'secret.env stays as it is')
+  assert.equal(await guard(patch('*** Delete File: src/a.ts', '  *** Update File: config/secret.env', '@@', '-A=1', '+A=2'), { hooks: edits }), 'secret.env stays as it is')
+  // Inside an update a line that starts with a space is kept text, not a header.
+  assert.equal(await guard(patch('*** Update File: src/a.ts', '@@', '   *** Update File: config/secret.env', '-x', '+y'), { hooks: edits }), null)
   // A hook that reads the new text (a secret scan) gets what the patch writes, as it does for Edit and Write.
   const scan = path.join(tmp, 'scan.sh')
   fs.writeFileSync(scan, '#!/bin/bash\ngrep -q "AKIA1234" && { echo "a key in the new text" >&2; exit 2; }\nexit 0\n', { mode: 0o755 })

@@ -25,12 +25,16 @@ export function patchFiles(input, cwd) {
   const text = [input?.command, input?.input, input?.patch].find((x) => typeof x === 'string') ?? ''
   const out = []
   let cur = null
+  let inUpdate = false
   const open = (tool, file) => (cur = { tool, file: path.resolve(cwd, file), before: [], after: [] }) && out.push(cur)
   for (const line of text.split(/\r?\n/)) {
-    const head = /^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$/.exec(line)
+    // Codex trims spaces before a header, except inside an update, where a line that starts with a space is kept text.
+    const head = (inUpdate ? /^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$/ : /^\s*\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$/).exec(line)
     if (head) {
-      if (head[1] === 'Move to' && cur) out.push({ tool: 'Write', file: path.resolve(cwd, head[2]), before: [], after: cur.after })
-      else open(head[1] === 'Add File' ? 'Write' : 'Edit', head[2])
+      const [, kind, file] = head
+      if (kind === 'Move to' && cur) out.push({ tool: 'Write', file: path.resolve(cwd, file), before: [], after: cur.after })
+      else open(kind === 'Add File' ? 'Write' : 'Edit', file)
+      inUpdate = kind === 'Update File' || (kind === 'Move to' && inUpdate)
     } else if (cur && !line.startsWith('*** ') && !line.startsWith('@@')) {
       if (line.startsWith('+')) cur.after.push(line.slice(1))
       else if (line.startsWith('-')) cur.before.push(line.slice(1))
