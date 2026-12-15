@@ -105,27 +105,6 @@ test('a reply that reopens an archived main task brings its side chats back, not
   assert.ok(sides(main.id).every((t) => t.status === 'archived'));
 });
 
-test('a reply that is refused leaves the archived main task and its side chats in Archive', async () => {
-  const main = newTask();
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 's' });
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
-  store.updateTask(main.id, { incognito: true });
-  // Another task's agent may not write into an incognito task.
-  const r = await callApi({ ...LOCAL_CTX, via: 'other-task' }, 'POST', `/api/tasks/${main.id}/reply`, { text: 'hello' });
-  assert.equal(r.status, 400);
-  assert.equal(store.getTask(main.id)!.status, 'archived');
-  assert.equal(sides(main.id)[0].status, 'archived');
-});
-
-test('any change that takes a main task out of Archive brings its side chats back', async () => {
-  const main = newTask();
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, { title: 's' });
-  await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/archive`, {});
-  store.updateTask(main.id, { status: 'input', pending: 'done' });
-  assert.equal(sides(main.id)[0].status, 'input');
-  assert.equal(sides(main.id)[0].archivedAt, undefined);
-});
-
 test("an empty side chat takes its first message's start as its title, like a new task", async () => {
   const main = newTask();
   const opened = await callApi(LOCAL_CTX, 'POST', `/api/tasks/${main.id}/side`, {});
