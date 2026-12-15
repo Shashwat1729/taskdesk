@@ -31,6 +31,19 @@ test('the matching PreToolUse hooks run: a refusal comes back with its reason, o
   assert.equal(await guard({ tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: tmp }, { hooks: [{ command: `node ${script}`, timeoutMs: 5000, source: 'x' }] }), null)
 })
 
+test('a hook on Edit|Write runs for each file of a Codex apply_patch, as the Edit or Write it stands for', async () => {
+  const noEnv = path.join(tmp, 'no-env.sh')
+  fs.writeFileSync(noEnv, '#!/bin/bash\ninput=$(cat)\necho "$input" | grep -q \'"file_path":"[^"]*secret.env"\' && { echo "secret.env stays as it is" >&2; exit 2; }\nexit 0\n', { mode: 0o755 })
+  const edits = [{ matcher: 'Edit|Write', command: noEnv, timeoutMs: 10_000, source: 'test' }]
+  const patch = (...lines) => ({ tool_name: 'apply_patch', tool_input: { command: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') }, cwd: tmp })
+  assert.equal(await guard(patch('*** Update File: config/secret.env', '@@', '-A=1', '+A=2'), { hooks: edits }), 'secret.env stays as it is')
+  assert.equal(await guard(patch('*** Add File: config/secret.env', '+A=1'), { hooks: edits }), 'secret.env stays as it is')
+  assert.equal(await guard(patch('*** Update File: src/a.ts', '@@', '-x', '+y', '*** Delete File: config/secret.env'), { hooks: edits }), 'secret.env stays as it is')
+  assert.equal(await guard(patch('*** Update File: src/a.ts', '@@', '-x', '+y'), { hooks: edits }), null)
+  // A hook that matches apply_patch itself runs once, for the whole patch.
+  assert.equal(await guard(patch('*** Update File: src/a.ts', '@@', '-x', '+y'), { hooks: [{ matcher: 'apply_patch', command: deny, timeoutMs: 10_000, source: 'test' }] }), null)
+})
+
 test('as a hook: exit 2 with the reason on stderr, exit 0 otherwise and on input that is not JSON', () => {
   const run = (input, args = []) => spawnSync(process.execPath, [script, ...args], { input, encoding: 'utf8', env: { ...process.env, HOME: tmp } })
   const r = run(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'gh pr merge 3' }, cwd: tmp }), ['--level', '0'])

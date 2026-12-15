@@ -11,9 +11,23 @@
 // rewrites its call (updatedInput) cannot do that here: the call runs as the agent wrote it. It runs as whoever runs
 // the engine (on a shared server the task's owner), so the hooks are the person's own.
 import fs from 'node:fs'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { levelBlock } from './merge-needs-green.mjs'
 import { matches, preToolHooks, runHook } from '../lib/pretool.mjs'
+
+/** The files of a Codex apply_patch call and the tool each stands for: a file the patch adds is a Write; one
+ *  it updates, moves or deletes is an Edit (a move also writes its new place). Paths are absolute, from the call's cwd.
+ *  The patch is the call's text ("*** Add File: x", "*** Update File: x", "*** Move to: y", "*** Delete File: x"). */
+export function patchFiles(input, cwd) {
+  const text = [input?.command, input?.input, input?.patch].find((x) => typeof x === 'string') ?? ''
+  const out = []
+  for (const m of text.matchAll(/^\*\*\* (Add File|Update File|Delete File|Move to): (.+?)\s*$/gm)) {
+    const file = path.resolve(cwd, m[2])
+    out.push({ tool: m[1] === 'Add File' || m[1] === 'Move to' ? 'Write' : 'Edit', file })
+  }
+  return out
+}
 
 /** The check itself (tested): why the call is refused, or null. */
 export async function guard(call, { level = '', hooks, env = process.env } = {}) {
@@ -22,12 +36,18 @@ export async function guard(call, { level = '', hooks, env = process.env } = {})
   const cwd = typeof call?.cwd === 'string' && call.cwd ? call.cwd : process.cwd()
   const lvl = levelBlock({ tool_name: tool, tool_input: input, cwd }, level)
   if (lvl) return `Blocked by taskdesk (merge-needs-green): ${lvl}`
+  // Codex sends every file edit as apply_patch, with the patch as text. A hook written for Edit|Write
+  // never sees that name, so each file of the patch is also checked as the Edit or Write call it stands for.
+  const files = tool === 'apply_patch' ? patchFiles(input, cwd) : []
   for (const h of hooks ?? preToolHooks(cwd)) {
-    if (!matches(h.matcher, tool)) continue
     // Never this hook again (a settings file that lists it would run it in a loop).
     if (/engine-guard\.mjs/.test(h.command)) continue
-    const answer = await runHook(h, { session_id: call?.session_id ?? '', cwd, hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input }, { cwd, env })
-    if (answer?.block) return answer.block
+    // One run per call a hook matches: a hook that matches apply_patch itself (or *) runs once for the whole patch.
+    const calls = matches(h.matcher, tool) ? [{ tool, input }] : files.filter((f) => matches(h.matcher, f.tool)).map((f) => ({ tool: f.tool, input: { file_path: f.file } }))
+    for (const c of calls) {
+      const answer = await runHook(h, { session_id: call?.session_id ?? '', cwd, hook_event_name: 'PreToolUse', tool_name: c.tool, tool_input: c.input }, { cwd, env })
+      if (answer?.block) return answer.block
+    }
   }
   return null
 }
